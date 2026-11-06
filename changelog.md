@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file, in
 [Keep a Changelog](https://keepachangelog.com/) format.
 
+## [1.0.10] - 2026-11-06
+
+### Fixed
+
+- Added the missing `searchplaceholder` string, the browse page search box's
+  accessible name.
+
 ## [1.0.9] - 2026-10-29
 
 ### Security
