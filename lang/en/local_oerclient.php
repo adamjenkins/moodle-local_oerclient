@@ -126,6 +126,7 @@ $string['registersuccess'] = 'Registration request sent. Watch your email for th
 $string['registertitle'] = 'Register with the Exchange';
 $string['requiredplugins'] = 'Required plugins';
 $string['searchbutton'] = 'Search';
+$string['searchplaceholder'] = 'Search title, summary, tags…';
 $string['sectionnumber'] = 'Section {$a}';
 $string['settings_acceptinvalidcerts'] = 'Accept invalid TLS certificates (development only)';
 $string['settings_acceptinvalidcerts_desc'] = 'DEVELOPMENT ONLY. When enabled, connections to the Exchange accept any TLS certificate, including self-signed and expired ones, without checking it. Nothing else is relaxed: Moodle\'s blocked-hosts and allowed-ports checks still apply (see "Allow an Exchange on a private network address"). Never enable this on a production site: it lets an attacker on the network read every token this plugin sends.';

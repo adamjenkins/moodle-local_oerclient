@@ -44,4 +44,11 @@ final class access_test extends \advanced_testcase {
         $restore = get_capability_info('moodle/restore:restoreactivity');
         $this->assertSame(RISK_XSS, (int) $restore->riskbitmask & RISK_XSS);
     }
+
+    /**
+     * The browse page's search box takes its accessible name from this string.
+     */
+    public function test_the_search_box_label_exists(): void {
+        $this->assertTrue(get_string_manager()->string_exists('searchplaceholder', 'local_oerclient'));
+    }
 }
