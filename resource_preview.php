@@ -96,11 +96,17 @@ if ($resource['type'] !== 'data' && data_submitted() && confirm_sesskey() && opt
 
     // The restore went ahead, but core's precheck had something to say
     // (issue #5): tell the teacher on the result page, as core's own import
-    // does. Each warning is escaped: its values come from the backup file.
+    // does. The warnings are core lang strings, some with markup of their
+    // own (mnetrestore_extusers_admin starts with <strong>), so they are
+    // HTML; but their values come from the backup file, so each one goes
+    // through the HTML purifier rather than being printed as it is.
     if (!empty($importresult['warnings'])) {
         \core\notification::warning(
             get_string('importwarnings', 'local_oerclient')
-                . html_writer::alist(array_map('s', $importresult['warnings']))
+                . html_writer::alist(array_map(
+                    fn($warning) => clean_text($warning, FORMAT_HTML),
+                    $importresult['warnings']
+                ))
         );
     }
 
