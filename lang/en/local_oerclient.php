@@ -75,6 +75,7 @@ $string['importresulttitle'] = 'Import complete';
 $string['importsuccess'] = 'The resource was imported successfully.';
 $string['importtargetcourse'] = 'Import into course';
 $string['importunreviewed'] = 'This preview shows titles and structure only. The activity content was written on another site and has not been reviewed here. Imported content is hidden from students until you make it visible, and scripts in its text are removed.';
+$string['importwarnings'] = 'The resource was imported, but the restore reported the warnings below. Check the imported content before you make it visible.';
 $string['lastupdated'] = 'Last updated';
 $string['licenselabel'] = 'Licence: {$a}';
 $string['licenseliststale'] = 'Could not reach the OER Exchange just now, so this list was last confirmed on {$a}. Your share will still be queued.';

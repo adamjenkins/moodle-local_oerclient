@@ -94,6 +94,16 @@ if ($resource['type'] !== 'data' && data_submitted() && confirm_sesskey() && opt
         debugging('local_oerclient: record_import failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
     }
 
+    // The restore went ahead, but core's precheck had something to say
+    // (issue #5): tell the teacher on the result page, as core's own import
+    // does. Each warning is escaped: its values come from the backup file.
+    if (!empty($importresult['warnings'])) {
+        \core\notification::warning(
+            get_string('importwarnings', 'local_oerclient')
+                . html_writer::alist(array_map('s', $importresult['warnings']))
+        );
+    }
+
     // The result page builds the checklist itself (import_manager::localization_checklist()).
     redirect(new moodle_url('/local/oerclient/import_result.php', [
         'courseid' => $importresult['courseid'],

@@ -441,4 +441,117 @@ final class import_manager_test extends \advanced_testcase {
         // Why it is no longer passed in the URL: PARAM_BASE64 drops it.
         $this->assertSame('', clean_param(base64_encode(json_encode($checklist)), PARAM_BASE64));
     }
+
+    /**
+     * Rewrites one top-level value in a .mbz's moodle_backup.xml and repacks
+     * it with core's own packer, so a test can hand the restore a backup that
+     * claims to come from another Moodle version.
+     *
+     * @param string $mbzpath the .mbz to rewrite in place
+     * @param string $tag the moodle_backup.xml element to change, e.g. 'moodle_version'
+     * @param string $value its new value
+     */
+    protected function rewrite_backup_info(string $mbzpath, string $tag, string $value): void {
+        $packer = get_file_packer('application/vnd.moodle.backup');
+        $workdir = make_request_directory();
+        $packer->extract_to_pathname($mbzpath, $workdir);
+
+        $xmlpath = $workdir . '/moodle_backup.xml';
+        $xml = file_get_contents($xmlpath);
+        $count = 0;
+        $xml = preg_replace('~<' . $tag . '>[^<]*</' . $tag . '>~', '<' . $tag . '>' . $value . '</' . $tag . '>', $xml, 1, $count);
+        $this->assertSame(1, $count, "moodle_backup.xml should carry one <$tag>");
+        file_put_contents($xmlpath, $xml);
+
+        $files = [];
+        foreach (array_diff(scandir($workdir), ['.', '..']) as $name) {
+            $files[$name] = $workdir . '/' . $name;
+        }
+        unlink($mbzpath);
+        $this->assertTrue((bool) $packer->archive_to_pathname($files, $mbzpath));
+    }
+
+    /**
+     * Issue #5: a backup from a newer Moodle than this site makes the restore
+     * precheck return a warning and no error. Core's restore goes ahead in
+     * that case and shows the warning; the import used to stop with
+     * error_restoreprecheckfailed. It must restore the backup in full and
+     * hand the warning to its caller.
+     */
+    public function test_a_precheck_that_only_warns_does_not_stop_the_import(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $source = $this->getDataGenerator()->create_course(['visible' => 1, 'summary' => '']);
+        $this->getDataGenerator()->create_module('page', ['course' => $source->id, 'name' => 'From a newer site']);
+        $tmppath = $this->make_backup($source, get_admin()->id);
+        // Newer than this site: core's 'noticenewerbackup' warning, not an error.
+        $this->rewrite_backup_info($tmppath, 'moodle_version', (string) ((int) $CFG->version + 1000000));
+
+        $created = $this->getDataGenerator()->create_course(['visible' => 0, 'summary' => '']);
+
+        $method = new \ReflectionMethod(import_manager::class, 'restore_into');
+        $method->setAccessible(true);
+        $warnings = [];
+        $newcmids = $method->invokeArgs(
+            null,
+            [$tmppath, (int) $created->id, 'course', get_admin()->id, (int) $created->id, &$warnings]
+        );
+
+        // The plan ran end to end: the page is in the new course.
+        $this->assertCount(1, $newcmids);
+        $this->assertTrue($DB->record_exists('page', ['course' => $created->id, 'name' => 'From a newer site']));
+        $this->assertTrue($DB->record_exists('course', ['id' => $created->id]));
+
+        // The caller gets the warning, so the teacher can be shown it.
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString((string) $CFG->version, reset($warnings));
+        $this->assertDebuggingCalled();
+    }
+
+    /**
+     * The other side of issue #5: a precheck that finds a real error still
+     * stops the import, says why in the exception's debug info (never in the
+     * message the teacher reads), and rolls back the course the import made.
+     */
+    public function test_a_precheck_error_still_stops_the_import(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $source = $this->getDataGenerator()->create_course(['summary' => '']);
+        $this->getDataGenerator()->create_module('page', ['course' => $source->id]);
+        $tmppath = $this->make_backup($source, get_admin()->id);
+        // Older than the 2.0 backup format: core's 'errorminbackup20version' error.
+        $this->rewrite_backup_info($tmppath, 'backup_version', '2009010100');
+
+        $created = $this->getDataGenerator()->create_course(['visible' => 0, 'summary' => '']);
+
+        $method = new \ReflectionMethod(import_manager::class, 'restore_into');
+        $method->setAccessible(true);
+        $warnings = [];
+        $caught = null;
+        try {
+            $method->invokeArgs(
+                null,
+                [$tmppath, (int) $created->id, 'course', get_admin()->id, (int) $created->id, &$warnings]
+            );
+        } catch (\moodle_exception $e) {
+            $caught = $e;
+        }
+
+        $this->assertNotNull($caught, 'a precheck error must stop the import');
+        $this->assertSame('error_restoreprecheckfailed', $caught->errorcode);
+        $this->assertStringContainsString('2009010100', (string) $caught->debuginfo);
+        // The message itself is the plain lang string; Moodle appends the
+        // debug info to getMessage() only for developers.
+        $this->assertStringNotContainsString('2009010100', get_string('error_restoreprecheckfailed', 'local_oerclient'));
+        $this->assertStringStartsWith(get_string('error_restoreprecheckfailed', 'local_oerclient'), $caught->getMessage());
+        $this->assertFalse(
+            $DB->record_exists('course', ['id' => $created->id]),
+            'the course the import created should have been rolled back'
+        );
+        $this->assertSame([], $warnings);
+    }
 }

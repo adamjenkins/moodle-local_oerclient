@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file, in
 [Keep a Changelog](https://keepachangelog.com/) format.
 
+## [Unreleased]
+
+### Fixed
+
+- An import no longer stops with "The restore precheck failed for this backup" when the restore
+  precheck reports only warnings, as it often does for a backup made on another site or Moodle
+  version (issue #5). The import goes ahead and the teacher sees the warnings on the result page.
+  A precheck error still stops the import, with the error in the debug information.
+
 ## [1.0.10] - 2026-11-06
 
 ### Fixed

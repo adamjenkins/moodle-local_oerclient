@@ -61,9 +61,10 @@ class import_manager {
      * @param int $userid importing user
      * @param int|null $targetcourseid required when the resource is an activity — the
      *                                 course to import the activity into
-     * @return array {courseid, type, cmids, checklist} — type is 'course'|'activity',
+     * @return array {courseid, type, cmids, checklist, warnings} — type is 'course'|'activity',
      *               cmids the course modules the import created (hidden when type is
-     *               'activity'), checklist a list of localization hints
+     *               'activity'), checklist a list of localization hints, warnings the
+     *               restore precheck's warnings (plain text; the import went ahead)
      */
     public static function import(array $resource, int $userid, ?int $targetcourseid = null): array {
         global $CFG, $DB;
@@ -110,7 +111,15 @@ class import_manager {
                 $createdcourseid = (int) $newcourse->id;
             }
 
-            $newcmids = self::restore_into($tmppath, (int) $courseid, $resource['type'], $userid, $createdcourseid);
+            $warnings = [];
+            $newcmids = self::restore_into(
+                $tmppath,
+                (int) $courseid,
+                $resource['type'],
+                $userid,
+                $createdcourseid,
+                $warnings
+            );
 
             $DB->insert_record('local_oerclient_imports', (object) [
                 'userid' => $userid,
@@ -125,6 +134,7 @@ class import_manager {
                 'type' => $resource['type'] === 'activity' ? 'activity' : 'course',
                 'cmids' => $newcmids,
                 'checklist' => self::localization_checklist($resource),
+                'warnings' => $warnings,
             ];
         } finally {
             $tmpdir = dirname($tmppath);
@@ -153,6 +163,7 @@ class import_manager {
      * @param string $type 'course'|'activity'
      * @param int $userid restoring user
      * @param int|null $createdcourseid course this import created (to roll back on failure), or null
+     * @param array|null $warnings set to the restore precheck's warnings, if any (plain text)
      * @return int[] ids of the course modules the restore created
      * @throws \moodle_exception|\Throwable if the restore fails
      */
@@ -161,7 +172,8 @@ class import_manager {
         int $courseid,
         string $type,
         int $userid,
-        ?int $createdcourseid
+        ?int $createdcourseid,
+        ?array &$warnings = null
     ): array {
         global $CFG, $DB;
 
@@ -170,6 +182,8 @@ class import_manager {
         // on the success path live here; see import()'s note on why this cannot
         // be left to whatever happens to be loaded already.
         require_once($CFG->dirroot . '/course/lib.php');
+
+        $warnings = [];
 
         try {
             // The \restore_controller class takes the name of an already-extracted backup
@@ -190,9 +204,28 @@ class import_manager {
                 $type === 'activity' ? \backup::TARGET_CURRENT_ADDING : \backup::TARGET_NEW_COURSE
             );
 
+            // The execute_precheck() call returns false for warnings alone too (issue #5),
+            // and a backup made on another site or Moodle version raises them
+            // often. Core's own import goes ahead on warnings and shows them
+            // (backup/import.php), and the controller is then ready to run
+            // (STATUS_AWAITING). Only errors, or a controller left not ready,
+            // stop the import. Read everything before destroy().
             if (!$rc->execute_precheck()) {
-                $rc->destroy();
-                throw new \moodle_exception('error_restoreprecheckfailed', 'local_oerclient');
+                $precheck = $rc->get_precheck_results();
+                $status = $rc->get_status();
+                if (!empty($precheck['errors']) || $status != \backup::STATUS_AWAITING) {
+                    $rc->destroy();
+                    // The error text can name users or roles from the backup:
+                    // debug info only, never the message the teacher reads.
+                    $debuginfo = !empty($precheck['errors'])
+                        ? implode('; ', $precheck['errors'])
+                        : 'restore controller status ' . $status;
+                    throw new \moodle_exception('error_restoreprecheckfailed', 'local_oerclient', '', null, $debuginfo);
+                }
+                $warnings = array_values($precheck['warnings'] ?? []);
+                if ($warnings) {
+                    debugging('local_oerclient: restore precheck warnings: ' . implode('; ', $warnings), DEBUG_DEVELOPER);
+                }
             }
 
             // What was in the course before, so the modules this restore adds
