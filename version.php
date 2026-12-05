@@ -34,7 +34,9 @@ $plugin->component = 'local_oerclient';
 // 2026102900: local/oerclient:import gains RISK_XSS (capabilities are
 // re-read only on upgrade), and the upgrade step that splits
 // 'allowprivateexchange' off 'acceptinvalidcerts'. Release unchanged.
-$plugin->version   = 2026110600;
+// 2026120500 is the 1.0.11 release (issue #5 and the 5.3 import rollback).
+// No schema, services or capability change.
+$plugin->version   = 2026120500;
 // 2025041400 = the Moodle 5.0 branching version. The previous value
 // (2024100700) was Moodle 4.5 while its comment claimed 5.0 — and this
 // plugin hard-depends on core\navigation\navigation_node, which only exists
@@ -42,5 +44,5 @@ $plugin->version   = 2026110600;
 // on every course page for a sharer.
 $plugin->requires  = 2025041400;
 $plugin->supported = [500, 503];
-$plugin->release   = '1.0.10';
+$plugin->release   = '1.0.11';
 $plugin->maturity  = MATURITY_STABLE;

@@ -3,14 +3,19 @@
 All notable changes to this project are documented in this file, in
 [Keep a Changelog](https://keepachangelog.com/) format.
 
-## [Unreleased]
+## [1.0.11] - 2026-12-05
 
 ### Fixed
 
 - An import no longer stops with "The restore precheck failed for this backup" when the restore
   precheck reports only warnings, as it often does for a backup made on another site or Moodle
-  version (issue #5). The import goes ahead and the teacher sees the warnings on the result page.
-  A precheck error still stops the import, with the error in the debug information.
+  version. The import goes ahead and the teacher sees the warnings on the result page. A
+  precheck error still stops the import, with the error in the debug information only.
+  Thanks to Loïc Tréhin (@LoicTrehin) for the report and the suggested fix (#5).
+- The warnings notice keeps Moodle's own markup in the warnings, cleaned by the HTML purifier
+  rather than escaped.
+- On Moodle 5.3, a failed course import now deletes the half-made course again: the failed
+  restore is marked as failed, which 5.3's `delete_course()` requires.
 
 ## [1.0.10] - 2026-11-06
 
