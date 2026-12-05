@@ -548,6 +548,23 @@ final class import_manager_test extends \advanced_testcase {
         // debug info to getMessage() only for developers.
         $this->assertStringNotContainsString('2009010100', get_string('error_restoreprecheckfailed', 'local_oerclient'));
         $this->assertStringStartsWith(get_string('error_restoreprecheckfailed', 'local_oerclient'), $caught->getMessage());
+        // Moodle 5.3's delete_course() silently refuses a course with a
+        // backup or restore still pending on it (status from NEED_PRECHECK up
+        // to, not including, FINISHED_ERR), so a failed restore that leaves
+        // its controller pending can never be rolled back there.
+        $this->assertFalse(
+            $DB->record_exists_select(
+                'backup_controllers',
+                'itemid = :courseid AND operation = :operation AND status >= :pendingfrom AND status < :pendingto',
+                [
+                    'courseid' => $created->id,
+                    'operation' => \backup::OPERATION_RESTORE,
+                    'pendingfrom' => \backup::STATUS_NEED_PRECHECK,
+                    'pendingto' => \backup::STATUS_FINISHED_ERR,
+                ]
+            ),
+            'a failed restore must not leave its controller pending on the course'
+        );
         $this->assertFalse(
             $DB->record_exists('course', ['id' => $created->id]),
             'the course the import created should have been rolled back'

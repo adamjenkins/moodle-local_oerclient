@@ -184,6 +184,8 @@ class import_manager {
         require_once($CFG->dirroot . '/course/lib.php');
 
         $warnings = [];
+        $restoreid = null;
+        $rc = null;
 
         try {
             // The \restore_controller class takes the name of an already-extracted backup
@@ -203,18 +205,19 @@ class import_manager {
                 $userid,
                 $type === 'activity' ? \backup::TARGET_CURRENT_ADDING : \backup::TARGET_NEW_COURSE
             );
+            // The controller's DB row is keyed on this generated id, not on the temp dir name.
+            $restoreid = $rc->get_restoreid();
 
             // The execute_precheck() call returns false for warnings alone too (issue #5),
             // and a backup made on another site or Moodle version raises them
             // often. Core's own import goes ahead on warnings and shows them
             // (backup/import.php), and the controller is then ready to run
             // (STATUS_AWAITING). Only errors, or a controller left not ready,
-            // stop the import. Read everything before destroy().
+            // stop the import; the catch below closes the controller.
             if (!$rc->execute_precheck()) {
                 $precheck = $rc->get_precheck_results();
                 $status = $rc->get_status();
                 if (!empty($precheck['errors']) || $status != \backup::STATUS_AWAITING) {
-                    $rc->destroy();
                     // The error text can name users or roles from the backup:
                     // debug info only, never the message the teacher reads.
                     $debuginfo = !empty($precheck['errors'])
@@ -236,6 +239,7 @@ class import_manager {
 
             $rc->execute_plan();
             $rc->destroy();
+            $rc = null;
 
             $newcmids = array_values(array_diff(
                 array_map('intval', $DB->get_fieldset_select('course_modules', 'id', 'course = ?', [$courseid])),
@@ -271,8 +275,40 @@ class import_manager {
                 course_change_visibility($createdcourseid, false);
             }
         } catch (\Throwable $e) {
+            if ($rc) {
+                try {
+                    $rc->destroy();
+                } catch (\Throwable $ignored) {
+                    // Only frees memory; the controller's DB row is dealt with below.
+                    unset($ignored);
+                }
+            }
+            // A restore that failed leaves its controller row at NEED_PRECHECK
+            // (a precheck error) or EXECUTING (a plan that threw). From Moodle
+            // 5.3, delete_course() silently refuses a course with such a
+            // pending row (backup_helper::is_async_pending_for_course()), so
+            // the rollback below did nothing there and the half-made course
+            // stayed. Mark this restore as failed the way core marks an
+            // orphaned one (backup/util/helper/copy_helper.class.php,
+            // MDL-74711): the row of this import's own controller only.
+            if ($restoreid !== null) {
+                $DB->set_field_select(
+                    'backup_controllers',
+                    'status',
+                    \backup::STATUS_FINISHED_ERR,
+                    'backupid = ? AND status < ?',
+                    [$restoreid, \backup::STATUS_FINISHED_ERR]
+                );
+            }
             if ($createdcourseid) {
-                delete_course($createdcourseid, false);
+                // Synchronously: 5.3 can otherwise queue the deletion for cron
+                // ($asyncpreferred); older branches ignore the extra argument.
+                if (!delete_course($createdcourseid, false, false)) {
+                    debugging(
+                        'local_oerclient: could not roll back course ' . $createdcourseid . ' after a failed import',
+                        DEBUG_DEVELOPER
+                    );
+                }
             }
             @unlink($tmppath);
             throw $e;
