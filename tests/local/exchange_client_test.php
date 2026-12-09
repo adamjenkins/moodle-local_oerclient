@@ -181,4 +181,94 @@ final class exchange_client_test extends \advanced_testcase {
         $this->assertTrue($options['verify'], 'allowing a private Exchange must not turn off certificate checks');
         $this->assertTrue($options['ignoresecurity']);
     }
+
+    /**
+     * Creates a client with the real transport options, answered by a mock
+     * handler that records the options each request ends up with.
+     *
+     * @param MockHandler $mock
+     * @return exchange_client
+     */
+    protected function client_with_real_options(MockHandler $mock): exchange_client {
+        return new class ($mock) extends exchange_client {
+            /** @var MockHandler */
+            private MockHandler $mock;
+
+            /**
+             * Creates a test double answered by the mock handler.
+             *
+             * @param MockHandler $mock
+             */
+            public function __construct(MockHandler $mock) {
+                parent::__construct('https://exchange.example');
+                $this->mock = $mock;
+            }
+
+            /**
+             * Returns an HTTP client with the production options and the mock handler.
+             *
+             * @return \core\http_client
+             */
+            protected function client(): \core\http_client {
+                return new \core\http_client(self::http_options() + ['handler' => HandlerStack::create($this->mock)]);
+            }
+        };
+    }
+
+    /**
+     * Asserts that a request may run for as long as a large backup needs, but
+     * is still given up when the connection stalls.
+     *
+     * @param array $options the options the request was sent with
+     */
+    protected function assert_file_transfer_limits(array $options): void {
+        $this->assertGreaterThanOrEqual(1800, $options['timeout'], 'a large backup needs more than the API timeout');
+        $this->assertSame(3, $options['connect_timeout']);
+        $this->assertGreaterThan(0, $options['curl'][CURLOPT_LOW_SPEED_LIMIT]);
+        $this->assertGreaterThan(0, $options['curl'][CURLOPT_LOW_SPEED_TIME]);
+        $this->assertLessThan($options['timeout'], $options['curl'][CURLOPT_LOW_SPEED_TIME]);
+        $this->assertTrue($options['verify']);
+    }
+
+    /**
+     * Issue #6: a 250 MB backup was cut off after the 10 seconds meant for
+     * the small JSON calls.
+     */
+    public function test_a_download_is_not_cut_off_by_the_api_timeout(): void {
+        $this->resetAfterTest();
+
+        $mock = new MockHandler([new Response(200, [], 'backup content')]);
+        $filepath = make_request_directory() . '/import.mbz';
+        $this->client_with_real_options($mock)->download_file('https://exchange.example/download.php?v=1', $filepath);
+
+        $this->assertSame('backup content', file_get_contents($filepath));
+        $this->assert_file_transfer_limits($mock->getLastOptions());
+    }
+
+    /**
+     * Issue #6, the other direction: sharing a large course had the same cap.
+     */
+    public function test_an_upload_is_not_cut_off_by_the_api_timeout(): void {
+        $this->resetAfterTest();
+
+        $mock = new MockHandler([new Response(200, [], json_encode([['itemid' => 123]]))]);
+        $filepath = make_request_directory() . '/share.mbz';
+        file_put_contents($filepath, 'x');
+
+        $this->assertSame(123, $this->client_with_real_options($mock)->upload_file('token', $filepath, 'share.mbz'));
+        $this->assert_file_transfer_limits($mock->getLastOptions());
+    }
+
+    /**
+     * The JSON calls keep the short timeout: block_oerclient makes one on
+     * every Dashboard load.
+     */
+    public function test_an_api_call_keeps_the_short_timeout(): void {
+        $this->resetAfterTest();
+
+        $mock = new MockHandler([new Response(200, [], '[]')]);
+        $this->client_with_real_options($mock)->call('local_oerexchange_search', [], 'token');
+
+        $this->assertSame(10, $mock->getLastOptions()['timeout']);
+    }
 }

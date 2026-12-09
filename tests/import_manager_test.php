@@ -571,4 +571,45 @@ final class import_manager_test extends \advanced_testcase {
         );
         $this->assertSame([], $warnings);
     }
+
+    /**
+     * A download that fails part-way (issue #6: 186 MB of 260 MB) must not
+     * leave its temporary directory behind, nor show the signed download URL
+     * in the error. Nothing is sent: core's curl guard blocks localhost.
+     */
+    public function test_a_failed_download_cleans_up_and_hides_the_signed_url(): void {
+        global $CFG, $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('exchangeurl', 'https://localhost', 'local_oerclient');
+        set_config('curlsecurityblockedhosts', 'localhost');
+
+        $tempdirs = fn() => glob($CFG->tempdir . '/oerclient/import_*') ?: [];
+        $dirsbefore = $tempdirs();
+        $coursesbefore = $DB->count_records('course');
+
+        $caught = null;
+        try {
+            import_manager::import([
+                'id' => 1,
+                'versionid' => 1,
+                'type' => 'course',
+                'title' => 'Large course',
+                'downloadurl' => 'https://localhost/local/oerexchange/download.php?v=1&exp=2&sig=secretsignature',
+            ], (int) get_admin()->id);
+        } catch (\Throwable $e) {
+            $caught = $e;
+        }
+
+        // Core's curl guard reports the blocked host through debugging().
+        $this->resetDebugging();
+
+        $this->assertNotNull($caught, 'a failed download must stop the import');
+        $this->assertSame($dirsbefore, $tempdirs(), 'the failed download left its temporary directory behind');
+        $this->assertInstanceOf(\moodle_exception::class, $caught);
+        $this->assertSame('exchangeerror', $caught->errorcode);
+        $this->assertStringNotContainsString('secretsignature', $caught->getMessage());
+        $this->assertSame($coursesbefore, $DB->count_records('course'));
+    }
 }

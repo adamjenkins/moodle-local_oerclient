@@ -37,6 +37,15 @@ namespace local_oerclient\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class exchange_client {
+    /** @var int longest a whole backup transfer may take, in seconds */
+    protected const TRANSFER_TIMEOUT = HOURSECS;
+
+    /** @var int a transfer slower than this many bytes per second counts as stalled */
+    protected const STALL_SPEED = 1024;
+
+    /** @var int give a transfer up after it has been stalled for this many seconds */
+    protected const STALL_TIME = 2 * MINSECS;
+
     /** @var string */
     protected string $exchangeurl;
 
@@ -70,9 +79,10 @@ class exchange_client {
     }
 
     /**
-     * The transport options every request to the Exchange uses — shared
-     * with import_manager::download() so there is exactly one place that
-     * decides whether the insecure dev-only mode is active.
+     * The transport options every request to the Exchange uses, so there is
+     * exactly one place that decides whether the insecure dev-only mode is
+     * active. The timeout suits the small JSON calls; a request that carries
+     * a backup file adds transfer_options().
      *
      * @return array Guzzle/core\http_client options
      */
@@ -93,6 +103,29 @@ class exchange_client {
     }
 
     /**
+     * Request options for sending or fetching a backup file, on top of
+     * http_options().
+     *
+     * 'timeout' limits the whole transfer, so the 10 seconds meant for JSON
+     * calls cut off any backup too big to move in that time (issue #6). How
+     * long a backup needs depends on its size and the connection, so what
+     * ends a dead transfer early is the stall limit, not the total. The stall
+     * time also has to cover the wait after an upload, while the Exchange
+     * virus-scans and stores the file without sending anything.
+     *
+     * @return array Guzzle request options
+     */
+    protected static function transfer_options(): array {
+        return [
+            'timeout' => self::TRANSFER_TIMEOUT,
+            'curl' => [
+                CURLOPT_LOW_SPEED_LIMIT => self::STALL_SPEED,
+                CURLOPT_LOW_SPEED_TIME => self::STALL_TIME,
+            ],
+        ];
+    }
+
+    /**
      * Run an HTTP request, converting any Guzzle-level failure (network
      * error, non-2xx response, timeout) into a moodle_exception with a
      * generic message. Guzzle's default RequestException::getMessage()
@@ -100,6 +133,8 @@ class exchange_client {
      * parameter — and callers of this client (share_upload_task) persist
      * exception messages verbatim into a user-facing DB field, so a raw
      * Guzzle message here would risk writing a live credential into storage.
+     * The debug info carries only cURL's own error text or the HTTP status,
+     * neither of which contains the request URI.
      *
      * @param \Closure $request
      * @return \Psr\Http\Message\ResponseInterface
@@ -112,9 +147,32 @@ class exchange_client {
                 'exchangeerror',
                 'local_oerclient',
                 '',
-                get_string('error_requestfailed', 'local_oerclient')
+                get_string('error_requestfailed', 'local_oerclient'),
+                self::failure_reason($e)
             );
         }
+    }
+
+    /**
+     * Why a request failed, without the request URI.
+     *
+     * @param \GuzzleHttp\Exception\GuzzleException $e
+     * @return string|null null when there is nothing safe to say
+     */
+    protected static function failure_reason(\GuzzleHttp\Exception\GuzzleException $e): ?string {
+        if ($e instanceof \GuzzleHttp\Exception\BadResponseException) {
+            return 'HTTP ' . $e->getResponse()->getStatusCode();
+        }
+        if (
+            $e instanceof \GuzzleHttp\Exception\ConnectException
+                || $e instanceof \GuzzleHttp\Exception\RequestException
+        ) {
+            $context = $e->getHandlerContext();
+            if (!empty($context['errno'])) {
+                return 'cURL error ' . $context['errno'] . ': ' . ($context['error'] ?? '');
+            }
+        }
+        return null;
     }
 
     /**
@@ -236,7 +294,7 @@ class exchange_client {
                     'filename' => $filename,
                 ],
             ],
-        ]));
+        ] + self::transfer_options()));
         $decoded = json_decode((string) $response->getBody(), true);
         if (empty($decoded[0]['itemid'])) {
             throw new \moodle_exception(
@@ -247,5 +305,20 @@ class exchange_client {
             );
         }
         return (int) $decoded[0]['itemid'];
+    }
+
+    /**
+     * Download a file from the Exchange straight to disk: a whole-course
+     * .mbz can be hundreds of MB and must not transit PHP memory.
+     *
+     * The caller checks that $url is on the configured Exchange.
+     *
+     * @param string $url signed download URL
+     * @param string $filepath where to write the file
+     * @throws \moodle_exception if the download fails; a partial file may be left at $filepath
+     */
+    public function download_file(string $url, string $filepath): void {
+        $client = $this->client();
+        $this->safe_request(fn() => $client->request('GET', $url, ['sink' => $filepath] + self::transfer_options()));
     }
 }

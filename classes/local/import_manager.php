@@ -418,12 +418,15 @@ class import_manager {
         $tmpdir = make_temp_directory('oerclient/import_' . time() . '_' . random_string(4));
         $tmppath = $tmpdir . '/import.mbz';
 
-        // Same transport policy as every other Exchange request (TLS
-        // verified unless the dev-only setting opts out), streamed straight
-        // to disk — a whole-course .mbz can be hundreds of MB and must not
-        // transit PHP memory.
-        $client = new \core\http_client(exchange_client::http_options());
-        $client->request('GET', $url, ['sink' => $tmppath]);
+        $client = new exchange_client((string) get_config('local_oerclient', 'exchangeurl'));
+        try {
+            $client->download_file($url, $tmppath);
+        } catch (\Throwable $e) {
+            // The finally in import() only starts once there is a whole file,
+            // so a partial one, possibly hundreds of MB, is removed here.
+            fulldelete($tmpdir);
+            throw $e;
+        }
 
         return $tmppath;
     }
