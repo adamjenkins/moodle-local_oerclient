@@ -3,6 +3,18 @@
 All notable changes to this project are documented in this file, in
 [Keep a Changelog](https://keepachangelog.com/) format.
 
+## [1.0.12] - 2026-12-10
+
+### Fixed
+
+- Importing or sharing a large course no longer fails after 10 seconds: backup downloads and
+  uploads now have their own limits (one hour in total, or two minutes with almost no data
+  moving) instead of the 10 seconds meant for the Exchange's JSON calls.
+  Thanks to Loïc Tréhin (@LoicTrehin) for the report and the suggested fix (#6).
+- A failed download removes its partly downloaded file.
+- The error for a failed download no longer contains the signed download URL; the cURL error or
+  HTTP status is in the debug information.
+
 ## [1.0.11] - 2026-12-05
 
 ### Fixed

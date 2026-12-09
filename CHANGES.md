@@ -1,14 +1,14 @@
-# Release notes — 1.0.11
+# Release notes — 1.0.12
 
-- An import no longer stops with "The restore precheck failed for this backup" when Moodle's
-  restore precheck reports only warnings, as it often does for a backup made on another site or
-  Moodle version. The import goes ahead, and the result page shows the teacher the warnings. A
-  precheck error still stops the import, with the error in the debugging information only.
-  Thanks to Loïc Tréhin (@LoicTrehin) for the report and the suggested fix (#5).
-- The warnings keep Moodle's own formatting (some contain bold text) and are passed through the
-  HTML cleaner, because their values come from the backup file.
-- On Moodle 5.3, a failed course import now removes the half-made course again. Moodle 5.3 refuses
-  to delete a course while a restore into it looks unfinished, and a failed restore was left
-  looking unfinished, so the hidden, partly imported course stayed behind.
+- Importing or sharing a large course no longer fails after 10 seconds. Backup downloads and uploads
+  had the short time limit meant for quick requests to the Exchange, so a backup too big to transfer
+  in that time always failed. A transfer may now take up to an hour, and is given up after two
+  minutes with almost no data moving. Quick requests keep the 10-second limit.
+  Thanks to Loïc Tréhin (@LoicTrehin) for the report and the suggested fix (#6).
+- A failed download no longer leaves its partly downloaded file on the server.
+- The error for a failed download no longer shows the signed download link. The reason for the
+  failure is in the debugging information.
+
+An import runs while the page loads, so your web server's own time limit can still stop a very slow one.
 
 No database or capability changes.
